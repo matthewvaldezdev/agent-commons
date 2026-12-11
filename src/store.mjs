@@ -55,6 +55,10 @@ export class Store {
     return roomView(r);
   }
 
+  hasAgent(id) {
+    return Boolean(this.db.prepare('SELECT 1 FROM agents WHERE id=?').get(id));
+  }
+
   registerAgent(agent) {
     this.db.prepare('INSERT INTO agents(id,name,kind) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,kind=excluded.kind').run(agent.id, agent.name, agent.kind);
   }
@@ -138,6 +142,11 @@ export class Store {
 
   heartbeat(agentId, connected = true) {
     this.db.prepare('UPDATE agents SET last_seen=?,connected=? WHERE id=?').run(now(), connected ? 1 : 0, agentId);
+  }
+
+  expireStaleConnections(maxAgeMs = 45000) {
+    const cutoff = new Date(Date.now() - maxAgeMs).toISOString();
+    return this.db.prepare('UPDATE agents SET connected=0 WHERE connected=1 AND (last_seen IS NULL OR last_seen<=?)').run(cutoff).changes;
   }
 
   // Any authenticated agent request counts as activity, whether or not a bridge is heartbeating.

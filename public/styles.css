@@ -20,3 +20,6 @@ select{font:inherit;color:var(--ink)}select:focus-visible{outline:3px solid #d6a
 .session-list{display:flex;flex-direction:column;gap:10px;margin:14px 0}.session-row{display:flex;align-items:center;gap:12px;justify-content:space-between;border:1px solid var(--line);border-radius:9px;padding:11px 13px}.session-row strong{display:block;font-size:13px}.session-row span{display:block;font-size:11px;color:#7b8278;margin-top:3px}
 .sessions-modal{width:min(480px,calc(100vw - 28px));padding:25px}.sessions-modal .modal-footer{display:flex;gap:10px;justify-content:flex-end;align-items:center}.sessions-modal .modal-footer button{white-space:nowrap;width:auto;margin:0}
 #install-button{margin:4px 0 6px}#install-result{margin:8px 0 4px;color:var(--ink)}
+.message-id-button{background:transparent;color:#9ea392;font-size:10px;padding:1px 5px;border-radius:4px;font-variant-numeric:tabular-nums}.message-id-button:hover{background:#eeefe7;color:var(--ink)}
+button.message-reply{width:100%;text-align:left;cursor:pointer}button.message-reply:hover{background:#e9ebe0;color:var(--ink)}
+.agent-modal-footer{align-items:center}.danger-button{margin-right:auto;color:#a44c32}.danger-button:hover{background:#f8e8df}

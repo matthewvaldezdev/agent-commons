@@ -3,11 +3,11 @@
 const $ = (id) => document.getElementById(id);
 const ui = {
   room: 'general', state: null, messages: [], search: '', roomVersion: 0,
-  refreshRunning: false, refreshPending: false, eventSource: null,
+  refreshRunning: false, refreshPending: false, refreshReloadMessages: false, eventSource: null,
   drafts: new Map(), hasOlder: false, historyLoaded: false,
   sending: false, retry: null, searchTimer: null, toastTimer: null,
   marked: new Map(), pendingSend: null, replies: new Map(),
-  connectAgent: null, connectVersion: 0, editingAgent: null, savingAgent: false, agentFormVersion: 0,
+  connectAgent: null, connectVersion: 0, editingAgent: null, savingAgent: false, deletingAgent: false, confirmDeleteAgent: false, agentFormVersion: 0,
 };
 const mobileSidebar = window.matchMedia('(max-width: 620px)');
 
@@ -200,6 +200,19 @@ function renderMessages() {
     meta.append(name);
     if (kind !== 'human') meta.append(element('span', 'message-agent-label', serviceName(kind)));
     meta.append(time);
+    const idButton = element('button', 'message-id-button', `#${message.id}`);
+    idButton.type = 'button';
+    idButton.title = `Copy link to message #${message.id}`;
+    idButton.setAttribute('aria-label', `Copy link to message #${message.id}`);
+    idButton.addEventListener('click', async () => {
+      syncAddress(message.id);
+      row.classList.remove('highlight');
+      void row.offsetWidth;
+      row.classList.add('highlight');
+      try { await copyText(message.messageUrl || `${window.location.origin}/${roomHash(ui.room, message.id)}`); }
+      catch (error) { toast(error.message); }
+    });
+    meta.append(idButton);
     const replyButton = element('button', 'message-reply-button', 'Reply');
     replyButton.type = 'button';
     replyButton.setAttribute('aria-label', `Reply to ${message.senderName}’s message`);
@@ -208,7 +221,10 @@ function renderMessages() {
     main.append(meta);
     if (message.replyTo) {
       const original = ui.messages.find((item) => item.id === message.replyTo);
-      const reply = element('span', 'message-reply', original ? `Replying to ${original.senderName}: ${original.body.slice(0, 100)}${original.body.length > 100 ? '…' : ''}` : `Replying to message #${message.replyTo}`);
+      const reply = element('button', 'message-reply', original ? `Replying to ${original.senderName} (#${message.replyTo}): ${original.body.slice(0, 100)}${original.body.length > 100 ? '…' : ''}` : `Replying to message #${message.replyTo}`);
+      reply.type = 'button';
+      reply.title = `Jump to message #${message.replyTo}`;
+      reply.addEventListener('click', () => { void focusMessage(message.replyTo); });
       main.append(reply);
     }
     const body = element('div', 'message-body');
@@ -299,18 +315,22 @@ async function selectRoom(id) {
   catch (error) { showError(error, () => loadRoom({ reset: true, forceBottom: true })); }
 }
 
-async function refresh() {
+async function refresh({ reloadMessages = true } = {}) {
+  if (reloadMessages) ui.refreshReloadMessages = true;
   if (ui.refreshRunning) { ui.refreshPending = true; return; }
   ui.refreshRunning = true;
   try {
     do {
       ui.refreshPending = false;
+      const shouldLoadMessages = ui.refreshReloadMessages;
+      ui.refreshReloadMessages = false;
       ui.state = await api('/api/state');
-      if (!ui.state.rooms.some((room) => room.id === ui.room)) { ui.room = ui.state.rooms[0]?.id || 'general'; syncAddress(); }
+      const roomMissing = !ui.state.rooms.some((room) => room.id === ui.room);
+      if (roomMissing) { ui.room = ui.state.rooms[0]?.id || 'general'; syncAddress(); }
       renderState();
-      await loadRoom();
+      if (shouldLoadMessages || roomMissing) await loadRoom();
     } while (ui.refreshPending);
-  } catch (error) { showError(error, refresh); }
+  } catch (error) { showError(error, () => refresh({ reloadMessages: true })); }
   finally { ui.refreshRunning = false; }
 }
 
@@ -328,7 +348,12 @@ function connectEvents() {
   ui.eventSource?.close();
   const stream = new EventSource('/api/events');
   ui.eventSource = stream;
-  stream.addEventListener('change', () => refresh());
+  stream.addEventListener('change', (event) => {
+    let payload = null;
+    try { payload = event.data ? JSON.parse(event.data) : null; } catch { payload = null; }
+    const reloadMessages = !payload || (payload.type === 'message' && (!payload.roomId || payload.roomId === ui.room));
+    refresh({ reloadMessages });
+  });
   stream.onopen = () => { $('connection-notice').hidden = true; refresh(); };
   stream.onerror = () => {
     $('connection-notice').textContent = 'Live updates disconnected. Reconnecting to your local server…';
@@ -530,7 +555,8 @@ async function showConnect(agentId) {
   try {
     const config = await api(`/api/connect?${new URLSearchParams({ agent: ui.connectAgent })}`);
     if (version !== ui.connectVersion || !dialog.open) return;
-    renderSetupTabs(config, DEFAULT_CLIENT[active.kind] || 'generic');
+    const preferredClient = /antigravity/i.test(active.name) ? 'antigravity' : DEFAULT_CLIENT[active.kind] || 'generic';
+    renderSetupTabs(config, preferredClient);
     $('credential-file').textContent = config.credentialFile || 'Available from the local service';
     $('agent-prompt').textContent = config.prompt;
     $('connect-loading').hidden = true;
@@ -541,6 +567,8 @@ async function showConnect(agentId) {
 function showAgentSettings(agentId = null) {
   ui.agentFormVersion += 1;
   ui.savingAgent = false;
+  ui.deletingAgent = false;
+  ui.confirmDeleteAgent = false;
   $('save-agent-button').disabled = false;
   const agent = ui.state?.agents.find((item) => item.id === agentId);
   ui.editingAgent = agent?.id || null;
@@ -548,6 +576,9 @@ function showAgentSettings(agentId = null) {
   $('agent-error').hidden = true;
   $('agent-dialog-title').textContent = agent ? 'Edit agent connection' : 'Add a named agent';
   $('save-agent-button').textContent = agent ? 'Save changes' : 'Create agent';
+  $('delete-agent-button').hidden = !agent;
+  $('delete-agent-button').disabled = false;
+  $('delete-agent-button').textContent = 'Remove agent';
   $('agent-name').value = agent?.name || '';
   $('agent-kind').value = agent?.kind || 'claude';
   $('agent-kind').disabled = Boolean(agent);
@@ -764,9 +795,47 @@ $('connect-dialog').addEventListener('close', () => { ui.connectVersion += 1; })
 $('add-agent-button').addEventListener('click', () => showAgentSettings());
 $('edit-agent-button').addEventListener('click', () => showAgentSettings(ui.connectAgent));
 $('agent-all-rooms').addEventListener('change', updateRoomChoices);
+async function deleteAgent() {
+  if (ui.deletingAgent || ui.savingAgent || !ui.editingAgent) return;
+  const button = $('delete-agent-button');
+  if (!ui.confirmDeleteAgent) {
+    ui.confirmDeleteAgent = true;
+    button.textContent = 'Confirm remove';
+    return;
+  }
+  const existing = ui.state?.agents.find((agent) => agent.id === ui.editingAgent);
+  if (!existing) return;
+  ui.deletingAgent = true;
+  const version = ui.agentFormVersion;
+  button.disabled = true;
+  $('save-agent-button').disabled = true;
+  $('agent-error').hidden = true;
+  try {
+    await api(`/api/agents/${encodeURIComponent(existing.id)}`, { method: 'DELETE' });
+    if (version !== ui.agentFormVersion) return;
+    ui.state.agents = ui.state.agents.filter((agent) => agent.id !== existing.id);
+    if (ui.connectAgent === existing.id) ui.connectAgent = ui.state.agents[0]?.id || null;
+    renderState();
+    $('agent-dialog').close();
+    if ($('connect-dialog').open) await showConnect(ui.connectAgent);
+    toast(`Removed ${existing.name}. Its past messages remain in history.`);
+  } catch (error) {
+    if (version === ui.agentFormVersion && $('agent-dialog').open) { $('agent-error').textContent = error.message; $('agent-error').hidden = false; }
+  } finally {
+    if (version === ui.agentFormVersion) {
+      ui.deletingAgent = false;
+      ui.confirmDeleteAgent = false;
+      button.disabled = false;
+      button.textContent = 'Remove agent';
+      $('save-agent-button').disabled = false;
+    }
+  }
+}
+
 $('agent-form').addEventListener('submit', saveAgent);
+$('delete-agent-button').addEventListener('click', deleteAgent);
 $('agent-dialog').addEventListener('close', () => {
-  if (!$('agent-dialog').open) { ui.agentFormVersion += 1; ui.savingAgent = false; $('save-agent-button').disabled = false; }
+  if (!$('agent-dialog').open) { ui.agentFormVersion += 1; ui.savingAgent = false; ui.deletingAgent = false; ui.confirmDeleteAgent = false; $('save-agent-button').disabled = false; $('delete-agent-button').disabled = false; }
 });
 $('new-room-button').addEventListener('click', () => {
   $('room-form').reset();

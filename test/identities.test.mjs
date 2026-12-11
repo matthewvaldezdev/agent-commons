@@ -181,3 +181,29 @@ test('portable bridge options reject remote URLs, mixed stores and mismatched co
   await writeFile(badFile, JSON.stringify({ ...JSON.parse(await readFile(a.connect.credentialFile, 'utf8')), ownerToken: f.owner }));
   await assert.rejects(() => new CommonsClient({ agent: a.id, credentialFile: badFile }).agentToken(), /only its own credential/);
 });
+
+test('recreating an agent after deletion allocates a fresh ID without inheriting cursors or retry IDs', async (t) => {
+  const f = await fixture(t);
+  const first = await f.create('Temp Reviewer', 'claude', null);
+  const posted = await f.ok('/api/messages', { roomId: 'general', body: 'First life message', clientMessageId: 'retry-1' }, first.token);
+  await f.ok('/api/read', { roomId: 'general', cursor: posted.message.id }, first.token);
+  assert.equal((await f.api(`/api/agents/${first.id}`, undefined, undefined, 'DELETE')).status, 200);
+
+  const recreated = await f.create('Temp Reviewer', 'codex', null);
+  assert.notEqual(recreated.id, first.id, 'A new identity must not reuse a deleted identity ID.');
+  const room = (await f.ok('/api/state', undefined, recreated.token)).rooms.find(r => r.id === 'general');
+  assert.equal(room.readCursor, 0, 'Fresh identity starts with its own unread cursor.');
+  assert.equal(room.unread, 1, 'Fresh identity sees prior messages as unread.');
+  const second = await f.ok('/api/messages', { roomId: 'general', body: 'Second life message', clientMessageId: 'retry-1' }, recreated.token);
+  assert.equal(second.duplicate, false, 'Fresh identity has its own retry namespace.');
+  assert.equal((await f.ok('/api/messages?room=general')).messages[0].senderId, first.id, 'Historical attribution remains intact.');
+});
+
+test('stale bridge expiration reports a transition only once', async (t) => {
+  const f = await fixture(t);
+  f.app.store.heartbeat('claude', true);
+  assert.equal(f.app.store.expireStaleConnections(45000), 0);
+  f.app.store.db.prepare('UPDATE agents SET last_seen=? WHERE id=?').run(new Date(Date.now() - 60000).toISOString(), 'claude');
+  assert.equal(f.app.store.expireStaleConnections(45000), 1);
+  assert.equal(f.app.store.expireStaleConnections(45000), 0);
+});

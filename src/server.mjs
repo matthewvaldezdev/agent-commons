@@ -92,7 +92,10 @@ export async function startServer({ port = portFrom(), dataDir = dataDirFrom() }
   const broadcast = event => {
     changes.emit('change', event);
     const payload = `event: change\ndata: ${JSON.stringify(event)}\n\n`;
-    for (const res of streams) if (!res.write(payload)) res.end();
+    for (const res of streams) {
+      if (res.writableEnded || res.destroyed) { streams.delete(res); continue; }
+      if (!res.write(payload)) { streams.delete(res); res.end(); }
+    }
   };
   const roomLink = roomId => `${url}/#room=${encodeURIComponent(roomId)}`;
   const messageLink = (roomId, id) => `${roomLink(roomId)}&message=${id}`;
@@ -166,7 +169,7 @@ export async function startServer({ port = portFrom(), dataDir = dataDirFrom() }
       if (credentials.agents.some(a => a.name.toLowerCase() === name.toLowerCase())) fail(409, 'An agent already uses that name. Choose a separate name for this connection.');
       const base = slugify(name);
       let id = base;
-      while (credentials.agents.some(a => a.id === id) || id === 'you') id = `${base}-${randomUUID().slice(0, 8)}`;
+      while (credentials.agents.some(a => a.id === id) || store.hasAgent(id) || id === 'you') id = `${base}-${randomUUID().slice(0, 8)}`;
       const created = { id, name, kind, token: randomToken(), ...(roomIds === undefined ? {} : { roomIds }) };
       const next = { ...credentials, agents: [...credentials.agents, created] };
       await writeConnectionCredential(dataDir, created);
@@ -373,7 +376,11 @@ export async function startServer({ port = portFrom(), dataDir = dataDirFrom() }
           ownerOnly(me);
           res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', 'Connection': 'keep-alive' });
           res.write(': connected\n\n'); streams.add(res);
-          const ping = setInterval(() => res.write(': ping\n\n'), 15000);
+          const ping = setInterval(() => {
+            if (res.writableEnded || res.destroyed) { clearInterval(ping); streams.delete(res); return; }
+            if (!res.write(': ping\n\n')) { clearInterval(ping); streams.delete(res); res.end(); }
+          }, 15000);
+          ping.unref?.();
           res.on('close', () => { clearInterval(ping); streams.delete(res); }); return;
         }
         fail(404, 'That API route does not exist.');
@@ -398,7 +405,7 @@ export async function startServer({ port = portFrom(), dataDir = dataDirFrom() }
     });
   } catch (error) { store.close(); throw error; }
   url = `http://127.0.0.1:${server.address().port}`;
-  const stale = setInterval(() => broadcast({ type: 'presence' }), 15000); stale.unref();
+  const stale = setInterval(() => { if (store.expireStaleConnections() > 0) broadcast({ type: 'presence' }); }, 15000); stale.unref();
   const close = async () => {
     if (closing) return; closing = true;
     clearInterval(stale);

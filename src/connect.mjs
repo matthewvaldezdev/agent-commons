@@ -8,6 +8,7 @@ export const CLIENTS = {
   codex: { title: 'Codex CLI', file: { all: '~/.codex/config.toml' } },
   cursor: { title: 'Cursor', file: { all: '~/.cursor/mcp.json' } },
   windsurf: { title: 'Windsurf', file: { all: '~/.codeium/windsurf/mcp_config.json' } },
+  antigravity: { title: 'Antigravity', file: { all: '~/.gemini/config/mcp_config.json' } },
   gemini: { title: 'Gemini CLI', file: { all: '~/.gemini/settings.json' } },
   generic: { title: 'Any MCP client (stdio)', file: { all: 'your client\'s MCP server list' } },
 };
@@ -32,6 +33,7 @@ export function buildSnippets(options) {
     codex: `[mcp_servers.${toml(key)}]\ncommand = ${toml(entry.command)}\nargs = ${JSON.stringify(entry.args)}\n`,
     cursor: json(),
     windsurf: json(),
+    antigravity: json(),
     gemini: json(),
     generic: JSON.stringify({ type: 'stdio', ...entry }, null, 2),
   };

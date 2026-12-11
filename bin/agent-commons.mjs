@@ -17,7 +17,7 @@ Usage: agent-commons <command> [options]
                         --no-open / --no-wait     skip opening the browser / waiting for apps
   connect <name>        Create (or reuse) an agent identity and print its MCP config
                         --kind claude|codex|cursor|gemini|copilot|chatgpt|other   (default: guessed from name)
-                        --client claude-desktop|claude-code|codex|cursor|windsurf|gemini|generic|all
+                        --client claude-desktop|claude-code|codex|cursor|windsurf|antigravity|gemini|generic|all
                         --rooms all|<id,id,...>   rooms this identity may use (default: all)
                         --install                 write it into the client's config for you (with a backup)
                         --wait [seconds]          wait until the client connects (default 120)
@@ -158,7 +158,7 @@ async function cmdConnect(common, positionals, values) {
   if (values.install) {
     const { detectClients } = await import('../src/install.mjs');
     const clients = client === 'all' ? await detectClients() : [client];
-    if (client === 'generic') throw new Error('--install needs a specific client: --client claude-desktop, claude-code, codex, cursor, windsurf or gemini.');
+    if (client === 'generic') throw new Error('--install needs a specific client: --client claude-desktop, claude-code, codex, cursor, windsurf, antigravity or gemini.');
     if (!clients.length) throw new Error('No supported client was found on this computer. Name one with --client, or leave out --install to print the config.');
     const { ensureServer } = await import('../src/launcher.mjs');
     await ensureServer({ ...common, log: line => process.stderr.write(line + '\n') });
@@ -198,7 +198,7 @@ async function cmdSetup(common, values) {
   const chosen = values.client ? values.client.split(',').map(s => s.trim()).filter(Boolean) : await detectClients();
   for (const id of chosen) if (!targets[id]) throw new Error(`Unknown client "${id}". Choose from ${Object.keys(targets).join(', ')}.`);
   if (!chosen.length) {
-    out('No assistant apps were found (Claude Desktop, Claude Code, Codex, Cursor, Windsurf, Gemini CLI).',
+    out('No assistant apps were found (Claude Desktop, Claude Code, Codex, Cursor, Windsurf, Antigravity, Gemini CLI).',
       'Install one and run this again, or for any other MCP client run: agent-commons connect "Its name"');
     return;
   }

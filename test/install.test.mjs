@@ -7,8 +7,10 @@ import { promisify } from 'node:util';
 import { createServer } from 'node:net';
 import { join, dirname } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { installJson, installToml, tomlBlock, detectClients, appStartTime, restartAdvice, clientTargets } from '../src/install.mjs';
+import { installJson, installToml, tomlBlock, detectClients, appStartTime, restartAdvice, clientTargets, installClient } from '../src/install.mjs';
 import { CommonsClient, friendlyClientName, parseOptions } from '../src/mcp.mjs';
+import { guessKind } from '../src/local-state.mjs';
+import { doctor, configEntries } from '../src/doctor.mjs';
 import { stableRuntime } from '../src/runtime.mjs';
 import { binPath } from '../src/paths.mjs';
 import { health } from '../src/launcher.mjs';
@@ -80,9 +82,17 @@ test('clients are detected from their config folders', async t => {
   const home = await tempDataDir(t, 'commons-home-');
   await mkdir(join(home, '.config', 'Claude'), { recursive: true });
   await mkdir(join(home, '.codex'));
+  await mkdir(join(home, '.gemini', 'antigravity'), { recursive: true });
   const found = await detectClients({ home, platform: 'linux', env: { PATH: '' } });
-  assert.deepEqual(found, ['claude-desktop', 'codex']);
+  assert.deepEqual(found, ['claude-desktop', 'codex', 'antigravity'], 'Antigravity is detected without falsely triggering Gemini CLI.');
+  await writeFile(join(home, '.gemini', 'settings.json'), '{}\n');
+  assert.deepEqual(await detectClients({ home, platform: 'linux', env: { PATH: '' } }), ['claude-desktop', 'codex', 'antigravity', 'gemini']);
   assert.equal(clientTargets({ home, platform: 'darwin', env: {} })['claude-desktop'].file, join(home, 'Library', 'Application Support', 'Claude', 'claude_desktop_config.json'));
+  assert.equal(clientTargets({ home, platform: 'darwin', env: {} }).antigravity.file, join(home, '.gemini', 'config', 'mcp_config.json'));
+  const installed = await installClient('antigravity', 'agent-commons-antigravity', entry, { home, platform: 'darwin', env: {} });
+  assert.equal(installed.status, 'added');
+  assert.deepEqual(JSON.parse(await readFile(join(home, '.gemini', 'config', 'mcp_config.json'), 'utf8')).mcpServers['agent-commons-antigravity'], entry);
+  assert.equal(guessKind('Antigravity'), 'gemini');
 });
 
 test('the restart check names an app that started before the config changed', async t => {
@@ -136,6 +146,7 @@ test('client names map to friendly identities', () => {
   assert.equal(friendlyClientName({ name: 'claude-ai' }), 'Claude Desktop');
   assert.equal(friendlyClientName({ name: 'claude-code' }), 'Claude Code');
   assert.equal(friendlyClientName({ name: 'cursor-vscode' }), 'Cursor');
+  assert.equal(friendlyClientName({ name: 'antigravity-ide' }), 'Antigravity');
   assert.equal(friendlyClientName({ name: 'my_custom-agent' }), 'My Custom Agent');
   assert.equal(friendlyClientName(undefined), 'Agent');
   assert.throws(() => parseOptions(['--credential-file', '/x.json'], {}), /--agent ID/);
@@ -160,20 +171,21 @@ test('setup connects every detected app in one command', { timeout: 30000, skip:
   const dataDir = join(home, 'workspace');
   const port = await freePort();
   const url = `http://127.0.0.1:${port}`;
-  await mkdir(join(home, '.config', 'Claude'), { recursive: true });
-  await writeFile(join(home, '.config', 'Claude', 'claude_desktop_config.json'), JSON.stringify({ preferences: { keep: true } }, null, 2) + '\n');
+  const env = { ...process.env, HOME: home, XDG_CONFIG_HOME: join(home, '.config'), CODEX_HOME: join(home, '.codex'), PATH: dirname(process.execPath), AGENT_COMMONS_NO_BROWSER: '1' };
+  const claudeConfig = clientTargets({ home, env })['claude-desktop'].file;
+  await mkdir(dirname(claudeConfig), { recursive: true });
+  await writeFile(claudeConfig, JSON.stringify({ preferences: { keep: true } }, null, 2) + '\n');
   await mkdir(join(home, '.codex'));
   t.after(async () => {
     const { stdout } = await run('ps', ['-eo', 'pid,args']).catch(() => ({ stdout: '' }));
     for (const line of stdout.split('\n')) if (line.includes('agent-commons.mjs serve') && line.includes(dataDir)) { try { process.kill(Number(line.trim().split(/\s+/)[0]), 'SIGTERM'); } catch {} }
     for (let i = 0; i < 40 && await health(url); i++) await delay(100);
   });
-  const env = { ...process.env, HOME: home, XDG_CONFIG_HOME: join(home, '.config'), CODEX_HOME: join(home, '.codex'), PATH: dirname(process.execPath), AGENT_COMMONS_NO_BROWSER: '1' };
   const { stdout } = await run(process.execPath, [binPath, 'setup', '--yes', '--no-open', '--client', 'claude-desktop,codex', '--data-dir', dataDir, '--port', String(port)], { env });
   assert.match(stdout, /Found: Claude Desktop, Codex/);
   assert.match(stdout, /\+ Claude Desktop: added agent-commons-claude-desktop in/);
   assert.match(stdout, /\+ Codex: added agent-commons-codex in/);
-  const claude = JSON.parse(await readFile(join(home, '.config', 'Claude', 'claude_desktop_config.json'), 'utf8'));
+  const claude = JSON.parse(await readFile(claudeConfig, 'utf8'));
   assert.deepEqual(claude.preferences, { keep: true });
   const server = claude.mcpServers['agent-commons-claude-desktop'];
   assert.equal(server.args[server.args.indexOf('--agent') + 1], 'claude-desktop');
@@ -242,19 +254,61 @@ test('TOML install keeps comments, line endings and final newline, and refuses i
 
 test('setup will not edit settings unattended without --yes, and skips Claude Desktop when the extension is installed', { timeout: 30000, skip: process.platform === 'win32' && 'process lookup differs on Windows' }, async t => {
   const home = await tempDataDir(t, 'commons-unattended-');
-  const config = join(home, '.config', 'Claude', 'claude_desktop_config.json');
-  await mkdir(join(home, '.config', 'Claude', 'Claude Extensions', 'local.mcpb.matthew-valdez.agent-commons'), { recursive: true });
-  await writeFile(config, '{}\n');
   const env = { ...process.env, HOME: home, XDG_CONFIG_HOME: join(home, '.config'), PATH: dirname(process.execPath), AGENT_COMMONS_NO_BROWSER: '1' };
+  const config = clientTargets({ home, env })['claude-desktop'].file;
+  const linuxConfig = join(home, '.config', 'Claude', 'claude_desktop_config.json');
+  await mkdir(dirname(config), { recursive: true });
+  await writeFile(config, '{}\n');
+  await mkdir(join(home, '.config', 'Claude', 'Claude Extensions', 'local.mcpb.matthew-valdez.agent-commons'), { recursive: true });
+  await writeFile(linuxConfig, '{}\n');
   const refused = await run(process.execPath, [binPath, 'setup', '--client', 'claude-desktop', '--data-dir', join(home, 'ws'), '--port', '1'], { env }).catch(error => error);
   assert.equal(refused.code, 1);
   assert.match(refused.stdout, /add --yes/);
   assert.equal(await readFile(config, 'utf8'), '{}\n', 'Nothing was edited.');
-  const { installClient } = await import('../src/install.mjs');
-  const viaExtension = await installClient('claude-desktop', 'agent-commons-x', entry, { home, platform: 'linux', env: {} });
+  const { installClient: install } = await import('../src/install.mjs');
+  const viaExtension = await install('claude-desktop', 'agent-commons-x', entry, { home, platform: 'linux', env: {} });
   assert.equal(viaExtension.status, 'unchanged');
   assert.equal(viaExtension.extension, true);
-  assert.equal(await readFile(config, 'utf8'), '{}\n', 'No duplicate entry next to the extension.');
+  assert.equal(await readFile(linuxConfig, 'utf8'), '{}\n', 'No duplicate entry next to the extension.');
+});
+
+test('doctor flags outdated bridge versions and parses multiline single-quoted Codex TOML', async t => {
+  const home = await tempDataDir(t, 'commons-doctor-');
+  const dataDir = join(home, 'workspace');
+  const app = await seededServer({ dataDir });
+  t.after(() => app.close());
+
+  const oldPkg = join(home, 'old-install');
+  await mkdir(join(oldPkg, 'src'), { recursive: true });
+  await writeFile(join(oldPkg, 'package.json'), JSON.stringify({ name: '@matthewvaldezdev/agent-commons', version: '0.2.2' }));
+  await writeFile(join(oldPkg, 'src', 'mcp.mjs'), '// stub\n');
+
+  const credFile = (await app.api.connectionInfo('codex')).credentialFile;
+  await mkdir(join(home, '.codex'), { recursive: true });
+  const tomlPath = join(home, '.codex', 'config.toml');
+  await writeFile(tomlPath, [
+    "[mcp_servers.'agent-commons-codex'] # hand-edited",
+    `command = '${process.execPath}' # local node`,
+    'args = [',
+    `  '${join(oldPkg, 'src', 'mcp.mjs')}',`,
+    "  '--agent', 'codex',",
+    `  '--credential-file', '${credFile}',`,
+    `  '--url', '${app.url}',`,
+    ']',
+    '',
+  ].join('\n'));
+
+  const parsed = await configEntries({ format: 'toml', file: tomlPath });
+  assert.equal(parsed.length, 1);
+  assert.equal(parsed[0].key, 'agent-commons-codex');
+  assert.equal(parsed[0].command, process.execPath);
+  assert.ok(parsed[0].args.includes('codex'));
+
+  const checks = await doctor({ dataDir, url: app.url, home, env: { PATH: '' }, platform: 'linux' });
+  const codexCheck = checks.find(c => c.name === 'Codex (agent-commons-codex)');
+  assert.ok(codexCheck, 'Doctor should report the Codex entry');
+  assert.equal(codexCheck.level, 'warn');
+  assert.match(codexCheck.detail, /bridge is 0\.2\.2/);
 });
 
 test('on Windows the claude command line is quoted as one string for cmd.exe', async () => {

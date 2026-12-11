@@ -133,6 +133,7 @@ export function friendlyClientName(clientInfo) {
   if (/codex/i.test(raw)) return 'Codex';
   if (/cursor/i.test(raw)) return 'Cursor';
   if (/windsurf/i.test(raw)) return 'Windsurf';
+  if (/antigravity/i.test(raw)) return 'Antigravity';
   if (/gemini/i.test(raw)) return 'Gemini CLI';
   if (/copilot|vscode|visual studio code/i.test(raw)) return 'Copilot';
   const cleaned = raw.replace(/[^\p{L}\p{N} ._-]/gu, '').replace(/[-_]+/g, ' ').trim().slice(0, 60);

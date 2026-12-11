@@ -14,8 +14,23 @@ const exists = path => access(path).then(() => true, () => false);
 const newEnough = v => { const [a, b] = String(v).replace(/^v/, '').split('.').map(Number); return a > MIN_NODE[0] || (a === MIN_NODE[0] && b >= MIN_NODE[1]); };
 const privateMode = async path => process.platform === 'win32' || ((await stat(path)).mode & 0o077) === 0;
 
+function parseTomlString(token) {
+  if (!token) return undefined;
+  const trimmed = token.trim();
+  if (trimmed.startsWith("'") && trimmed.endsWith("'")) return trimmed.slice(1, -1);
+  return JSON.parse(trimmed);
+}
+
+function parseTomlStringArray(raw) {
+  const items = [];
+  const token = /"(?:\\.|[^"\\])*"|'[^']*'/g;
+  let match;
+  while ((match = token.exec(raw)) !== null) items.push(parseTomlString(match[0]));
+  return items;
+}
+
 // Agent Commons entries in one client's config: [{ key, command, args }].
-async function configEntries(target) {
+export async function configEntries(target) {
   if (target.format === 'cli') return null;
   let text;
   try { text = await readFile(target.file, 'utf8'); } catch (error) { if (error.code === 'ENOENT') return []; throw error; }
@@ -25,11 +40,11 @@ async function configEntries(target) {
   }
   const entries = [];
   for (const block of text.split(/^(?=\s*\[)/m)) {
-    const key = block.match(/^\s*\[mcp_servers\.(?:"([^"]+)"|([^\]\s]+))\]/)?.slice(1).find(Boolean);
+    const key = block.match(/^\s*\[mcp_servers\.(?:"([^"]+)"|'([^']+)'|([^\]\s]+))\]/)?.slice(1).find(Boolean);
     if (!key || !(key.startsWith('agent-commons') || block.includes('agent-commons'))) continue;
-    const command = block.match(/^\s*command\s*=\s*(".*")\s*$/m)?.[1];
-    const args = block.match(/^\s*args\s*=\s*(\[.*\])\s*$/m)?.[1];
-    entries.push({ key, command: command && JSON.parse(command), args: args ? JSON.parse(args) : [] });
+    const commandToken = block.match(/^\s*command\s*=\s*("(?:\\.|[^"\\])*"|'[^']*')\s*(?:#.*)?$/m)?.[1];
+    const argsRaw = block.match(/^\s*args\s*=\s*\[([\s\S]*?)\]\s*(?:#.*)?$/m)?.[1];
+    entries.push({ key, command: parseTomlString(commandToken), args: argsRaw !== undefined ? parseTomlStringArray(argsRaw) : [] });
   }
   return entries;
 }
@@ -101,8 +116,10 @@ export async function doctor({ dataDir, url, agentId, home = homedir(), env = pr
         if (!v || !newEnough(v)) { add('fail', label, `${entry.command} is Node ${v || 'unknown'}; Agent Commons needs ${MIN_NODE.join('.')} or newer.`); continue; }
       }
       if (script && !(await exists(script))) { add('fail', label, `the bridge script is gone: ${script}. Run "agent-commons setup" again.`); continue; }
+      const scriptVersion = script ? await readFile(resolve(script, '..', '..', 'package.json'), 'utf8').then(t => JSON.parse(t).version, () => null) : null;
       if (credentialFile && !(await exists(credentialFile))) { add('fail', label, `the connection file is missing: ${credentialFile}. Run "agent-commons setup" again.`); continue; }
       if (entryAgent && credentials && !credentials.agents.some(a => a.id === entryAgent)) { add('fail', label, `points at identity "${entryAgent}", which no longer exists. Run "agent-commons setup" again.`); continue; }
+      if (scriptVersion && scriptVersion !== version) { add('warn', label, `configured in ${target.file}, but its bridge is ${scriptVersion} (this command is ${version}; run "agent-commons setup" to update it)`); continue; }
       // A connected bridge proves the app loaded the entry. Otherwise the file times are only a hint: apps and people
       // edit these files for other reasons, so a possible stale app is a warning, not a failure.
       const live = state?.agents.find(a => a.id === entryAgent);

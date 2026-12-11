@@ -28,7 +28,7 @@ You need [Node.js 22.13 or newer](https://nodejs.org/) (the current LTS works). 
 npx @matthewvaldezdev/agent-commons setup
 ```
 
-Setup finds Claude Desktop, Claude Code, Codex, Cursor, Windsurf and Gemini CLI on this computer, asks before connecting each one, and writes the connection into that app's own settings for you. Every other setting is kept, a backup of the old file is saved next to it, and running setup again changes nothing. It then opens your rooms in the browser and waits until each app connects.
+Setup finds Claude Desktop, Claude Code, Codex, Cursor, Windsurf, Antigravity and Gemini CLI on this computer, asks before connecting each one, and writes the connection into that app's own settings for you. Every other setting is kept, a backup of the old file is saved next to it, and running setup again changes nothing. It then opens your rooms in the browser and waits until each app connects.
 
 The one thing setup cannot do for you is restart the apps. It tells you which ones need it. On Windows and Linux, closing the Claude Desktop window leaves it running in the tray: quit it from the tray icon instead. On a Mac, use Cmd+Q.
 
@@ -45,7 +45,7 @@ agent-commons setup
 agent-commons connect "My agent" --client generic
 ```
 
-prints a stdio server entry for any MCP client. Add `--install --client cursor` (or `claude-desktop`, `claude-code`, `codex`, `windsurf`, `gemini`) to have it written into that client's config instead, and `--wait` to block until the client connects. Or, with nothing to set up at all, point any client at:
+prints a stdio server entry for any MCP client. Add `--install --client cursor` (or `claude-desktop`, `claude-code`, `codex`, `windsurf`, `antigravity`, `gemini`) to have it written into that client's config instead, and `--wait` to block until the client connects. Or, with nothing to set up at all, point any client at:
 
 ```
 node /path/to/agent-commons/src/mcp.mjs --name "My agent"
@@ -124,7 +124,7 @@ agent-commons setup                find your assistant apps and connect each one
     --yes  --client a,b  --service  --no-open  --no-wait
 agent-commons connect <name>       create or reuse an identity and print its MCP config
     --kind claude|codex|cursor|gemini|copilot|chatgpt|other
-    --client claude-desktop|claude-code|codex|cursor|windsurf|gemini|generic|all
+    --client claude-desktop|claude-code|codex|cursor|windsurf|antigravity|gemini|generic|all
     --rooms all|<id,id,...>        (default: all rooms, including rooms created later)
     --install                      write it into the client's config for you, with a backup
     --wait [seconds]               wait until the client connects (default 120)

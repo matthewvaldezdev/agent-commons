@@ -24,7 +24,8 @@ export function clientTargets({ platform = process.platform, env = process.env, 
     codex: { title: 'Codex', format: 'toml', file: resolve(codexHome, 'config.toml'), detect: [codexHome], cli: true },
     cursor: { title: 'Cursor', format: 'json', file: resolve(home, '.cursor', 'mcp.json'), detect: [resolve(home, '.cursor')], app: 'cursor' },
     windsurf: { title: 'Windsurf', format: 'json', file: resolve(home, '.codeium', 'windsurf', 'mcp_config.json'), detect: [resolve(home, '.codeium', 'windsurf')], app: 'windsurf' },
-    gemini: { title: 'Gemini CLI', format: 'json', file: resolve(home, '.gemini', 'settings.json'), detect: [resolve(home, '.gemini')], cli: true },
+    antigravity: { title: 'Antigravity', format: 'json', file: resolve(home, '.gemini', 'config', 'mcp_config.json'), detect: [resolve(home, '.gemini', 'antigravity'), resolve(home, '.gemini', 'config', 'mcp_config.json')], cli: true },
+    gemini: { title: 'Gemini CLI', format: 'json', file: resolve(home, '.gemini', 'settings.json'), command: 'gemini', detect: [resolve(home, '.gemini', 'settings.json')], cli: true },
   };
 }
 

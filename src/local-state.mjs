@@ -7,6 +7,7 @@ export const agentKinds = ['claude', 'codex', 'cursor', 'gemini', 'copilot', 'ch
 export function guessKind(name) {
   const lower = String(name).toLowerCase();
   for (const kind of agentKinds) if (kind !== 'other' && lower.includes(kind)) return kind;
+  if (lower.includes('antigravity')) return 'gemini';
   if (lower.includes('gpt')) return 'chatgpt';
   return 'other';
 }

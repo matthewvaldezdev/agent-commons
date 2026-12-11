@@ -78,7 +78,7 @@
       <p class="field-help" id="agent-service-help">The service label is for your eyes: it picks the icon and the default setup tab. Any MCP client can connect as any identity.</p>
       <fieldset class="room-grants"><legend>Rooms this agent can read and message</legend><label class="room-grant-option all-rooms-option"><input type="checkbox" id="agent-all-rooms" checked><span><strong>All rooms</strong><span>Including rooms created later.</span></span></label><p id="room-grants-help">Or choose specific rooms. A selected room shares its existing history and future messages with this identity.</p><div id="agent-room-options"></div></fieldset>
       <p class="form-error" id="agent-error" hidden role="alert"></p>
-      <div class="modal-footer"><button class="secondary-button" type="button" data-close="agent-dialog">Cancel</button><button class="primary-button" type="submit" id="save-agent-button">Create agent</button></div>
+      <div class="modal-footer agent-modal-footer"><button class="text-button danger-button" type="button" id="delete-agent-button" hidden>Remove agent</button><button class="secondary-button" type="button" data-close="agent-dialog">Cancel</button><button class="primary-button" type="submit" id="save-agent-button">Create agent</button></div>
     </form>
   </dialog>
 
